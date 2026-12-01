@@ -1,0 +1,4 @@
+flask
+azure-ai-projects==2.11.0
+azure-identity
+python-dotenv
