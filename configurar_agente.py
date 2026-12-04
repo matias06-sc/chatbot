@@ -63,12 +63,29 @@ herramientas_ventas = [
 
 herramientas_inventario = [
 
+    # --------------------------------------
+    # 1. BUSQUEDA DETALLADA DE PRODUCTOS
+    # --------------------------------------
+
     FunctionTool(
         name="buscar_producto",
         description=(
             "Busca productos en el inventario actualizado "
             "de Supabase por nombre, SKU, marca o categoria. "
-            "Devuelve las existencias y el estado del inventario."
+            "Devuelve nombre, SKU, marca, categoria, "
+            "descripcion, especificaciones tecnicas, "
+            "imagen publica, cantidad de existencias, "
+            "precio de venta unitario en soles peruanos "
+            "(PEN), informacion de impuestos, estado del "
+            "precio, valor comercial total de las existencias "
+            "y estado del inventario. "
+            "El valor comercial corresponde al precio "
+            "unitario multiplicado por el stock. "
+            "Debe utilizarse para confirmar datos actuales "
+            "de un producto antes de responder. "
+            "Los SKU LAB- corresponden exclusivamente a "
+            "registros ficticios de laboratorio y deben "
+            "buscarse por codigo exacto."
         ),
         parameters={
             "type": "object",
@@ -77,7 +94,9 @@ herramientas_inventario = [
                     "type": "string",
                     "description": (
                         "Nombre, SKU, marca o categoria "
-                        "del producto que se desea buscar."
+                        "del producto que se desea buscar. "
+                        "Prioriza el SKU exacto cuando "
+                        "se encuentre disponible."
                     )
                 }
             },
@@ -87,12 +106,22 @@ herramientas_inventario = [
         strict=False
     ),
 
+    # --------------------------------------
+    # 2. PRODUCTOS AGOTADOS
+    # --------------------------------------
+
     FunctionTool(
         name="obtener_productos_agotados",
         description=(
             "Consulta los productos publicados que actualmente "
-            "tienen cero unidades disponibles. Devuelve hasta "
-            "30 productos."
+            "tienen cero unidades disponibles. "
+            "Devuelve SKU, nombre, stock, precio de venta "
+            "unitario en soles, informacion de impuestos, "
+            "estado del precio y valor comercial de las "
+            "existencias, que es cero al no tener stock. "
+            "Devuelve hasta 30 productos ordenados por nombre. "
+            "Para conocer la cantidad total de productos "
+            "agotados utiliza obtener_resumen_inventario."
         ),
         parameters={
             "type": "object",
@@ -102,13 +131,25 @@ herramientas_inventario = [
         },
         strict=False
     ),
+
+    # --------------------------------------
+    # 3. PRODUCTOS CON STOCK BAJO
+    # --------------------------------------
 
     FunctionTool(
         name="obtener_stock_bajo",
         description=(
-            "Consulta los productos que tienen entre una "
-            "y cinco unidades disponibles y que requieren "
-            "revision para reposicion. Devuelve hasta 30 productos."
+            "Consulta los productos publicados que tienen "
+            "entre una y cinco unidades disponibles y que "
+            "requieren revision para reposicion. "
+            "Devuelve SKU, nombre, stock, precio de venta "
+            "unitario en soles, informacion de impuestos, "
+            "estado del precio y valor comercial total "
+            "de las existencias. "
+            "Devuelve hasta 30 productos ordenados "
+            "de menor a mayor cantidad de stock. "
+            "Para conocer la cantidad total de productos "
+            "con stock bajo utiliza obtener_resumen_inventario."
         ),
         parameters={
             "type": "object",
@@ -118,13 +159,34 @@ herramientas_inventario = [
         },
         strict=False
     ),
+
+    # --------------------------------------
+    # 4. RESUMEN GENERAL DE INVENTARIO
+    # --------------------------------------
 
     FunctionTool(
         name="obtener_resumen_inventario",
         description=(
-            "Obtiene las estadisticas actuales del inventario: "
-            "total de productos publicados, agotados, stock bajo, "
-            "disponibles, stock no confirmado y unidades totales."
+            "Obtiene las estadisticas actuales del inventario "
+            "de productos publicados en Supabase. "
+            "Devuelve el total de productos registrados, "
+            "productos agotados, productos con stock bajo, "
+            "productos disponibles, stock no confirmado "
+            "y cantidad total de unidades fisicas. "
+            "Tambien devuelve productos sin precio confirmado, "
+            "productos valorizados, productos con stock "
+            "sin precio, unidades sin valorizar y el "
+            "valor comercial estimado del inventario "
+            "expresado en soles peruanos (PEN). "
+            "Debe utilizarse cuando se solicite el valor "
+            "comercial total del inventario o sus "
+            "estadisticas generales. "
+            "La valoracion se basa en los precios de venta "
+            "registrados y no representa el costo contable, "
+            "las ganancias ni los ingresos de la empresa. "
+            "Si existen unidades sin valorizar o stock "
+            "no confirmado, debe aclararse que el resultado "
+            "monetario puede ser parcial."
         ),
         parameters={
             "type": "object",
@@ -135,12 +197,64 @@ herramientas_inventario = [
         strict=False
     ),
 
+    # --------------------------------------
+    # 5. INVENTARIO POR CATEGORIA
+    # --------------------------------------
+
     FunctionTool(
         name="obtener_inventario_por_categoria",
         description=(
-            "Consulta el inventario agrupado por categoria, "
-            "incluyendo cantidad de productos, unidades "
-            "disponibles y productos agotados."
+            "Consulta el inventario publicado agrupado "
+            "por categoria. "
+            "Devuelve cantidad de productos registrados, "
+            "unidades fisicas, productos agotados, "
+            "productos con stock bajo, stock no confirmado, "
+            "productos sin precio, productos valorizados, "
+            "unidades sin valorizar y valor comercial "
+            "estimado por categoria en soles peruanos. "
+            "Permite comparar la distribucion y valor "
+            "comercial de las existencias por categoria. "
+            "Los productos sin categoria registrada se "
+            "agrupan como Sin categoria. "
+            "No deben inventarse categorias que no "
+            "aparezcan en los resultados."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": False
+        },
+        strict=False
+    ),
+
+    # --------------------------------------
+    # 6. PRODUCTOS CON MAYOR VALOR COMERCIAL
+    # --------------------------------------
+
+    FunctionTool(
+        name="obtener_productos_mayor_valor",
+        description=(
+            "Consulta los 20 productos publicados con "
+            "mayor valor comercial acumulado en el inventario. "
+            "Devuelve SKU, nombre, marca, categoria, stock, "
+            "precio de venta unitario en soles, informacion "
+            "de impuestos y valor comercial total de "
+            "las existencias. "
+            "Los resultados se ordenan de mayor a menor "
+            "valor comercial acumulado. "
+            "El valor comercial se calcula multiplicando "
+            "el stock por el precio de venta unitario. "
+            "Solo incluye productos con stock positivo "
+            "y precio de venta positivo registrado. "
+            "Utiliza esta herramienta cuando el usuario "
+            "solicite un ranking de productos con mayor "
+            "valor comercial de existencias. "
+            "No debe confundirse con un ranking de "
+            "productos con mayor precio unitario, "
+            "productos mas vendidos o mas rentables. "
+            "Si el usuario solicita menos de 20 productos, "
+            "presenta solamente la cantidad solicitada."
         ),
         parameters={
             "type": "object",
@@ -173,6 +287,7 @@ def configurar_agente(nombre_agente, nuevas_herramientas):
 
     # Conservar las herramientas existentes,
     # incluyendo la base de conocimiento.
+    # Reemplazar solamente las funciones actualizadas.
 
     herramientas_actuales = [
         herramienta
@@ -257,18 +372,18 @@ if __name__ == "__main__":
     nombre_ventas = os.environ["AGENT_1_NAME"]
     nombre_inventario = os.environ["AGENT_2_NAME"]
 
-    # Actualizar solamente el agente de ventas.
+    # Actualizar solamente el agente de inventario.
 
     configurar_agente(
-        nombre_ventas,
-        herramientas_ventas
+        nombre_inventario,
+        herramientas_inventario
     )
 
-    # Verificar el agente de inventario
+    # Verificar el agente de ventas
     # sin modificar su configuracion.
 
     verificar_agente(
-        nombre_inventario
+        nombre_ventas
     )
 
     print("\n" + "=" * 60)

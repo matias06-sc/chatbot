@@ -30,7 +30,180 @@ let speechButton=null,speechAvatar=null;
 function stopSpeech(){if('speechSynthesis' in window)window.speechSynthesis.cancel();speechButton?.classList.remove('playing');if(speechButton)speechButton.textContent='▷ Escuchar';speechAvatar?.classList.remove('speaking');speechButton=null;speechAvatar=null;}
 function listen(text,button,avatar){if(speechButton===button){stopSpeech();return;}stopSpeech();if(!('speechSynthesis' in window)){button.textContent='Audio no disponible';return;}const u=new SpeechSynthesisUtterance(text.replace(/[*#`|]/g,''));u.lang='es-PE';const voices=speechSynthesis.getVoices();const voice=voices.find(v=>v.lang==='es-PE')||voices.find(v=>v.lang.startsWith('es'));if(voice)u.voice=voice;u.rate=1; speechButton=button;speechAvatar=avatar;button.textContent='■ Detener';button.classList.add('playing');avatar.classList.add('speaking');u.onend=u.onerror=()=>{if(speechButton===button)stopSpeech();};speechSynthesis.speak(u);}
 // Renderizado seguro: solo nodos de texto, nunca HTML recibido del modelo.
-function inline(node,text){const re=/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;let last=0;for(const m of text.matchAll(re)){node.append(document.createTextNode(text.slice(last,m.index)));const tag=m[0].startsWith('**')?'strong':m[0].startsWith('`')?'code':'em';const el=document.createElement(tag);const n=tag==='strong'?2:1;el.textContent=m[0].slice(n,-n);node.append(el);last=m.index+m[0].length;}node.append(document.createTextNode(text.slice(last)));}
+
+// ==========================================
+// RENDERIZADO SEGURO DE IMAGENES Y TEXTO
+// ==========================================
+
+const IMAGE_HOST = 'qvfprngvzbbxmlvuorxe.supabase.co';
+
+const IMAGE_PATH =
+    '/storage/v1/object/public/catalog-images/products/';
+
+
+// Validar que la imagen pertenezca al catalogo autorizado.
+
+function isProductImage(value) {
+    try {
+        const url = new URL(value);
+
+        return (
+            url.protocol === 'https:' &&
+            url.host === IMAGE_HOST &&
+            url.username === '' &&
+            url.password === '' &&
+            url.pathname.startsWith(IMAGE_PATH) &&
+            /\.(png|jpe?g|webp|gif|avif)$/i.test(url.pathname)
+        );
+
+    } catch {
+        return false;
+    }
+}
+
+
+// Crear una imagen de producto dentro del chat.
+
+function createProductImage(url) {
+
+    const container = document.createElement('span');
+
+    container.className = 'product-image-card';
+
+    const link = document.createElement('a');
+
+    link.className = 'product-image-link';
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.title = 'Ampliar imagen del producto';
+
+    const img = document.createElement('img');
+
+    img.className = 'product-image';
+    img.alt = 'Imagen del producto';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.referrerPolicy = 'no-referrer';
+
+    const caption = document.createElement('span');
+
+    caption.className = 'product-image-caption';
+    caption.textContent = '↗ Ver imagen completa';
+
+    // Ocultar la tarjeta si la imagen no se puede cargar.
+
+    img.addEventListener('error', () => {
+        container.remove();
+    }, { once: true });
+
+    link.append(img, caption);
+    container.append(link);
+
+    img.src = url;
+
+    return container;
+}
+
+
+// Detectar enlaces de imagen dentro del texto.
+
+function appendTextWithImages(node, text) {
+
+    const re = /!\[([^\]\n]*)\]\((https:\/\/[^\s)]+)\)|\[([^\]\n]*)\]\((https:\/\/[^\s)]+)\)|(https:\/\/[^\s<>"'`*]+)/g;
+
+    let last = 0;
+
+    for (const match of text.matchAll(re)) {
+
+        node.append(
+            document.createTextNode(
+                text.slice(last, match.index)
+            )
+        );
+
+        const originalUrl =
+            match[2] || match[4] || match[5];
+
+        const url = originalUrl.replace(/[.,;:!?)]+$/, '');
+
+        if (isProductImage(url)) {
+
+            node.append(createProductImage(url));
+
+            if (match[5] && originalUrl.length > url.length) {
+                node.append(
+                    document.createTextNode(
+                        originalUrl.slice(url.length)
+                    )
+                );
+            }
+
+        } else {
+
+            // Los enlaces no autorizados permanecen como texto.
+
+            node.append(
+                document.createTextNode(match[0])
+            );
+        }
+
+        last = match.index + match[0].length;
+    }
+
+    node.append(
+        document.createTextNode(text.slice(last))
+    );
+}
+
+
+// Renderizar Markdown sin ejecutar HTML del modelo.
+
+function inline(node, text) {
+
+    const re = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
+
+    let last = 0;
+
+    for (const m of text.matchAll(re)) {
+
+        appendTextWithImages(
+            node,
+            text.slice(last, m.index)
+        );
+
+        const tag = m[0].startsWith('**')
+            ? 'strong'
+            : m[0].startsWith('`')
+                ? 'code'
+                : 'em';
+
+        const el = document.createElement(tag);
+
+        const n = tag === 'strong' ? 2 : 1;
+
+        const value = m[0].slice(n, -n);
+
+        if (tag === 'code') {
+
+            el.textContent = value;
+
+        } else {
+
+            appendTextWithImages(el, value);
+        }
+
+        node.append(el);
+
+        last = m.index + m[0].length;
+    }
+
+    appendTextWithImages(
+        node,
+        text.slice(last)
+    );
+}
+
 function markdown(node,text){node.replaceChildren();const lines=text.split(/\r?\n/);let i=0;const cells=l=>l.trim().replace(/^\||\|$/g,'').split('|').map(x=>x.trim());while(i<lines.length){const l=lines[i];if(!l.trim()){i++;continue;}if(l.includes('|')&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}/.test(lines[i+1])&&cells(lines[i+1]).every(x=>/^:?-{3,}:?$/.test(x))){const wrap=document.createElement('div');wrap.className='table-wrap';const table=document.createElement('table');const head=document.createElement('thead');const r=document.createElement('tr');for(const c of cells(l)){const el=document.createElement('th');inline(el,c);r.append(el);}head.append(r);table.append(head);i+=2;const body=document.createElement('tbody');while(i<lines.length&&lines[i].includes('|')&&lines[i].trim()){const tr=document.createElement('tr');for(const c of cells(lines[i++])){const el=document.createElement('td');inline(el,c);tr.append(el);}body.append(tr);}table.append(body);wrap.append(table);node.append(wrap);continue;}const list=/^\s*(?:[-*] |\d+\. )/.exec(l);if(list){const ordered=/\d/.test(list[0]);const ul=document.createElement(ordered?'ol':'ul');const pat=ordered?/^\s*\d+\. /:/^\s*[-*] /;while(i<lines.length&&pat.test(lines[i])){const li=document.createElement('li');inline(li,lines[i++].replace(pat,''));ul.append(li);}node.append(ul);continue;}if(l.startsWith('```')){const pre=document.createElement('pre');let code=[];i++;while(i<lines.length&&!lines[i].startsWith('```'))code.push(lines[i++]);if(i<lines.length)i++;pre.textContent=code.join('\n');node.append(pre);continue;}const heading=/^(#{1,6})\s+/.exec(l);const el=document.createElement(heading?'h3':'p');inline(el,heading?l.slice(heading[0].length):l);node.append(el);i++;}}
 function add(text,role,loading=false,speaking=false){const row=document.createElement('article');row.className='message '+role;const avatar=role==='user'?document.createElement('div'):makeRobot();if(role==='user'){avatar.className='avatar';avatar.textContent='TÚ';}if(loading)avatar.classList.add('thinking');const content=document.createElement('div');content.className='content';if(role==='assistant'){const label=document.createElement('div');label.className='assistant-name';label.textContent=active==='ventas'?'Asistente de ventas':'Asistente de inventario';content.append(label);}const bubble=document.createElement('div');bubble.className='bubble';if(loading){bubble.setAttribute('aria-label','Preparando respuesta');const dots=document.createElement('span');dots.className='dots';for(let i=0;i<3;i++)dots.append(document.createElement('i'));bubble.append(dots);}else if(role==='assistant'&&!speaking){markdown(bubble,text);}else if(!speaking){bubble.textContent=text;}content.append(bubble);if(role==='assistant'&&!loading){const actions=document.createElement('div');actions.className='message-actions';const copy=document.createElement('button');copy.className='copy';copy.textContent='⧉ Copiar';copy.onclick=async()=>{try{await navigator.clipboard.writeText(text);copy.textContent='✓ Copiado';}catch{copy.textContent='No se pudo copiar';}};const audio=document.createElement('button');audio.className='copy';audio.textContent='▷ Escuchar';audio.onclick=()=>listen(text,audio,avatar);audio.disabled=!('speechSynthesis' in window);actions.append(copy,audio);content.append(actions);}row.append(avatar,content);messages.append(row);if(speaking){if(matchMedia('(prefers-reduced-motion: reduce)').matches){markdown(bubble,text);}else{avatar.classList.add('speaking');let n=0;const step=Math.max(3,Math.ceil(text.length/90));const timer=setInterval(()=>{if(!row.isConnected){clearInterval(timer);return;}n+=step;bubble.textContent=text.slice(0,n);scroll();if(n>=text.length){clearInterval(timer);markdown(bubble,text);if(speechAvatar!==avatar)avatar.classList.remove('speaking');scroll();}},22);}}scroll();return row;}
 async function ask(text){text=text.trim();if(!text||busy||text.length>3000)return;const t=current()||fresh();const resume=t.started;lock(true);$('welcome')?.remove();add(text,'user');t.messages.push({text,role:'user'});if(t.title==='Nueva conversación')t.title=text.slice(0,55);t.updated=Date.now();persist();renderHistory();input.value='';resize();const pending=add('','assistant',true);try{const res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({agent:active,message:text,thread_id:t.id,resume})});const data=await res.json();if(!res.ok)throw Error(data.error||'Error de conexión');pending.remove();const reply=data.response||'No se recibió una respuesta.';t.started=true;add(reply,'assistant',false,true);t.messages.push({text:reply,role:'assistant'});}catch(e){pending.remove();t.messages.pop();add('No pude completar la consulta. '+e.message,'assistant');}finally{t.updated=Date.now();persist();lock(false);renderHistory();input.focus();if(t.started&&!historyLoaded)loadHistory();}}
