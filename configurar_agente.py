@@ -1,5 +1,6 @@
 
 import os
+
 from dotenv import load_dotenv
 from azure.identity import AzureCliCredential
 from azure.ai.projects import AIProjectClient
@@ -7,19 +8,59 @@ from azure.ai.projects.models import FunctionTool
 
 load_dotenv()
 
+
+# ==========================================
+# CONEXIÓN CON MICROSOFT FOUNDRY
+# ==========================================
+
 project = AIProjectClient(
     endpoint=os.environ["FOUNDRY_PROJECT_ENDPOINT"],
     credential=AzureCliCredential()
 )
 
-nombre_agente = os.environ["AGENT_2_NAME"]
 
-# Recuperar la configuracion existente
-agente = project.agents.get(agent_name=nombre_agente)
-version_actual = agente.versions.latest
-definicion = version_actual.definition
+# ==========================================
+# HERRAMIENTAS DEL AGENTE DE VENTAS
+# ==========================================
 
-# Definir las herramientas de inventario
+herramientas_ventas = [
+
+    FunctionTool(
+        name="buscar_producto_comercial",
+        description=(
+            "Consulta el catalogo comercial actualizado de "
+            "D'Lu Store en Supabase. Permite buscar productos "
+            "por nombre, SKU, modelo, marca o categoria. "
+            "Devuelve el nombre, SKU, marca, categoria, "
+            "descripcion, especificaciones tecnicas, precio "
+            "de venta, impuestos, imagen publica y disponibilidad. "
+            "Debe utilizarse para confirmar informacion actual "
+            "sobre productos antes de responder al cliente. "
+            "No devuelve cantidades internas de inventario."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "consulta": {
+                    "type": "string",
+                    "description": (
+                        "Nombre, modelo, SKU, marca o palabras "
+                        "clave del producto solicitado por el cliente."
+                    )
+                }
+            },
+            "required": ["consulta"],
+            "additionalProperties": False
+        },
+        strict=False
+    )
+]
+
+
+# ==========================================
+# HERRAMIENTAS DEL AGENTE DE INVENTARIO
+# ==========================================
+
 herramientas_inventario = [
 
     FunctionTool(
@@ -111,45 +152,125 @@ herramientas_inventario = [
     )
 ]
 
-# Conservar las herramientas existentes
-nombres_nuevos = {
-    herramienta.name
-    for herramienta in herramientas_inventario
-}
 
-herramientas_actuales = [
-    herramienta
-    for herramienta in (definicion.tools or [])
-    if not (
-        herramienta.type == "function"
-        and herramienta.name in nombres_nuevos
+# ==========================================
+# CONFIGURACIÓN DE AGENTES
+# ==========================================
+
+def configurar_agente(nombre_agente, nuevas_herramientas):
+
+    agente = project.agents.get(
+        agent_name=nombre_agente
     )
-]
 
-# Agregar las nuevas herramientas
-definicion.tools = (
-    herramientas_actuales + herramientas_inventario
-)
+    version_actual = agente.versions.latest
+    definicion = version_actual.definition
 
-# Crear una nueva version del mismo agente
-nueva_version = project.agents.create_version(
-    agent_name=nombre_agente,
-    definition=definicion
-)
+    nombres_nuevos = {
+        herramienta.name
+        for herramienta in nuevas_herramientas
+    }
 
-print("=" * 60)
-print("AGENTE ACTUALIZADO CORRECTAMENTE")
-print("=" * 60)
+    # Conservar las herramientas existentes,
+    # incluyendo la base de conocimiento.
 
-print("Nombre:", nueva_version.name)
-print("Version anterior:", version_actual.version)
-print("Nueva version:", nueva_version.version)
-print("Modelo:", nueva_version.definition.model)
+    herramientas_actuales = [
+        herramienta
+        for herramienta in (definicion.tools or [])
+        if not (
+            herramienta.type == "function"
+            and herramienta.name in nombres_nuevos
+        )
+    ]
 
-print("\nHerramientas configuradas:")
+    definicion.tools = (
+        herramientas_actuales + nuevas_herramientas
+    )
 
-for herramienta in nueva_version.definition.tools:
-    print("-", herramienta.type,
-          getattr(herramienta, "name", ""))
+    # Crear una nueva version del mismo agente.
+    # Se conservan el modelo y las instrucciones.
 
-print("\nConfiguracion finalizada.")
+    nueva_version = project.agents.create_version(
+        agent_name=nombre_agente,
+        definition=definicion
+    )
+
+    print("\n" + "=" * 60)
+    print("AGENTE ACTUALIZADO CORRECTAMENTE")
+    print("=" * 60)
+
+    print("Nombre:", nueva_version.name)
+    print("Version anterior:", version_actual.version)
+    print("Nueva version:", nueva_version.version)
+    print("Modelo:", nueva_version.definition.model)
+
+    print("\nHerramientas configuradas:")
+
+    for herramienta in nueva_version.definition.tools:
+
+        print(
+            "-",
+            herramienta.type,
+            getattr(herramienta, "name", "")
+        )
+
+    print("\nConfiguracion finalizada.")
+
+
+# ==========================================
+# VERIFICAR CONFIGURACIÓN DE UN AGENTE
+# ==========================================
+
+def verificar_agente(nombre_agente):
+
+    agente = project.agents.get(
+        agent_name=nombre_agente
+    )
+
+    version = agente.versions.latest
+
+    print("\n" + "=" * 60)
+    print("CONFIGURACION ACTUAL DEL AGENTE")
+    print("=" * 60)
+
+    print("Nombre:", nombre_agente)
+    print("Version:", version.version)
+    print("Modelo:", version.definition.model)
+
+    print("\nHerramientas registradas:")
+
+    for herramienta in (version.definition.tools or []):
+
+        print(
+            "-",
+            herramienta.type,
+            getattr(herramienta, "name", "")
+        )
+
+
+# ==========================================
+# EJECUCIÓN
+# ==========================================
+
+if __name__ == "__main__":
+
+    nombre_ventas = os.environ["AGENT_1_NAME"]
+    nombre_inventario = os.environ["AGENT_2_NAME"]
+
+    # Actualizar solamente el agente de ventas.
+
+    configurar_agente(
+        nombre_ventas,
+        herramientas_ventas
+    )
+
+    # Verificar el agente de inventario
+    # sin modificar su configuracion.
+
+    verificar_agente(
+        nombre_inventario
+    )
+
+    print("\n" + "=" * 60)
+    print("PROCESO FINALIZADO")
+    print("=" * 60)
