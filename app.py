@@ -1,10 +1,17 @@
+
 import os
-from functools import lru_cache
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 from datetime import timedelta
 
-from flask import Flask, request, jsonify, send_from_directory
+from flask import (
+    Flask,
+    request,
+    jsonify,
+    send_from_directory,
+    session
+)
+
 from dotenv import load_dotenv
 from azure.ai.projects import AIProjectClient
 from azure.identity import (
@@ -12,6 +19,7 @@ from azure.identity import (
     ManagedIdentityCredential,
     ClientSecretCredential
 )
+
 from openai import RateLimitError
 
 from herramientas import generar_respuesta
@@ -22,7 +30,7 @@ load_dotenv()
 
 app = Flask(__name__, static_folder='static')
 app.secret_key = os.environ['FLASK_SECRET_KEY']
-app.permanent_session_lifetime = timedelta(days=30)
+app.permanent_session_lifetime = timedelta(days=365)
 
 IS_RENDER = os.getenv('RENDER') == 'true'
 IS_MANAGED = os.getenv('AZURE_MANAGED_IDENTITY') == '1'
@@ -31,6 +39,7 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE='Lax',
     SESSION_COOKIE_SECURE=IS_RENDER or IS_MANAGED,
+    SESSION_COOKIE_NAME='dlustore_session',
     MAX_CONTENT_LENGTH=32768
 )
 
@@ -91,43 +100,42 @@ openai_client = project_client.get_openai_client()
 
 
 # ==========================================
-# IDENTIDAD DEL HISTORIAL PERSISTENTE
+# VALIDACIÓN DE IDENTIFICADORES
 # ==========================================
 
-@lru_cache(maxsize=1)
+def valid_thread(value):
+
+    try:
+        return isinstance(value, str) and str(UUID(value)) == value
+
+    except (ValueError, TypeError):
+        return False
+
+
+# ==========================================
+# IDENTIDAD INDEPENDIENTE POR VISITANTE
+# ==========================================
+
 def owner():
     """
-    Identidad persistente de la demostración privada.
-    No depende del almacenamiento del navegador.
+    Genera una identidad independiente para cada visitante.
+
+    La identidad se conserva mediante una cookie firmada.
+    Las conversaciones y mensajes permanecen en Supabase.
     """
 
-    configured = os.getenv('APP_OWNER_ID', '').strip()
+    owner_id = session.get('owner_id')
 
-    if configured:
-        return str(UUID(configured))
+    if not valid_thread(owner_id):
 
-    with historial.conectar() as conn:
+        owner_id = str(uuid4())
+        session['owner_id'] = owner_id
 
-        row = conn.execute("""
-            SELECT owner_id, MAX(actualizado) AS ultima
-            FROM dlustore.conversaciones
-            GROUP BY owner_id
-            ORDER BY ultima DESC NULLS LAST, owner_id
-            LIMIT 1
-        """).fetchone()
+        app.logger.info('Nueva sesión de visitante creada.')
 
-    selected = (
-        str(row['owner_id'])
-        if row
-        else 'bfc72287-7440-4f20-9759-413479a8be6f'
-    )
+    session.permanent = True
 
-    app.logger.info(
-        'Identidad de historial seleccionada: %s',
-        selected
-    )
-
-    return selected
+    return owner_id
 
 
 # ==========================================
@@ -137,31 +145,24 @@ def owner():
 @app.before_request
 def proteger():
 
-    # Permitir comprobaciones de salud del servidor.
     if request.path == '/health':
         return None
 
-    # El despliegue remoto requiere protección externa.
+    # Mantener bloqueado el acceso remoto mientras
+    # se realizan las correcciones del proyecto.
     if IS_RENDER or IS_MANAGED:
 
         if os.getenv('PRIVATE_DEPLOYMENT') != '1':
+
             return jsonify(
-                error='Configura acceso privado externo antes del despliegue.'
+                error='La aplicación se encuentra temporalmente en mantenimiento.'
             ), 403
 
     if request.method == 'POST' and not request.is_json:
+
         return jsonify(
             error='Formato no válido.'
         ), 415
-
-
-def valid_thread(value):
-
-    try:
-        return isinstance(value, str) and str(UUID(value)) == value
-
-    except (ValueError, TypeError):
-        return False
 
 
 @app.after_request
@@ -196,6 +197,9 @@ def health():
 @app.get('/')
 def index():
 
+    # Inicializar la identidad antes de cargar el frontend.
+    owner()
+
     html = (
         Path(app.root_path) / 'static' / 'index.html'
     ).read_text(encoding='utf-8')
@@ -221,7 +225,7 @@ def cliente_js():
 
 
 # ==========================================
-# RECUPERAR HISTORIAL
+# RECUPERAR HISTORIAL INDIVIDUAL
 # ==========================================
 
 @app.get('/api/history')
@@ -278,7 +282,9 @@ def edit():
 
     except Exception:
 
-        app.logger.exception('Error al renombrar conversación')
+        app.logger.exception(
+            'Error al renombrar conversación'
+        )
 
         return jsonify(
             error='No se pudo renombrar la conversación.'
@@ -317,7 +323,9 @@ def delete():
 
     except Exception:
 
-        app.logger.exception('Error al eliminar conversación')
+        app.logger.exception(
+            'Error al eliminar conversación'
+        )
 
         return jsonify(
             error='No se pudo eliminar la conversación.'
@@ -325,7 +333,7 @@ def delete():
 
 
 # ==========================================
-# CHAT Y MEMORIA PERSISTENTE
+# CHAT Y MEMORIA PERSISTENTE INDIVIDUAL
 # ==========================================
 
 @app.post('/api/chat')
@@ -368,7 +376,10 @@ def chat():
             if data.get('resume') is True:
 
                 return jsonify(
-                    error='La conversación ya no existe. Recarga la página.'
+                    error=(
+                        'La conversación ya no existe. '
+                        'Recarga la página.'
+                    )
                 ), 409
 
             cid = openai_client.conversations.create().id
@@ -387,7 +398,14 @@ def chat():
                 thread
             )
 
-        # Recuperar memoria de conversaciones anteriores.
+        if row is None:
+
+            raise RuntimeError(
+                'No se pudo recuperar la conversación creada.'
+            )
+
+        # Recuperar únicamente la memoria del visitante
+        # y del agente seleccionado.
         memory = historial.memoria(
             user,
             agent,
@@ -395,7 +413,6 @@ def chat():
             message
         )
 
-        # Generar respuesta utilizando Microsoft Foundry.
         reply = generar_respuesta(
             openai_client,
             AGENTS[agent],
@@ -407,7 +424,7 @@ def chat():
 
         reply = reply or 'No se recibió una respuesta de texto.'
 
-        # Guardar mensajes permanentemente en Supabase.
+        # Guardar permanentemente los mensajes en Supabase.
         historial.guardar(
             user,
             agent,
@@ -446,7 +463,7 @@ def chat():
         return jsonify(
             error=(
                 'No se pudo completar la consulta. '
-                'Revisa Foundry y Supabase.'
+                'Inténtalo nuevamente en unos momentos.'
             )
         ), 502
 
@@ -457,6 +474,9 @@ def chat():
 
 @app.post('/api/reset')
 def reset():
+
+    # Mantener la identidad del visitante.
+    owner()
 
     # El frontend genera un UUID nuevo.
     # La memoria histórica permanece en Supabase.
