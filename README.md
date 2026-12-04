@@ -1,165 +1,42 @@
-# D'Lu Store - Chatbot con IA Generativa
+# D'Lu Assist — HT08
 
-Chatbot de atención al cliente desarrollado para D'Lu Store mediante Microsoft Foundry, utilizando el modelo gpt-5-mini y una base de conocimiento empresarial.
+Aplicación Flask con dos agentes de Microsoft Foundry y Supabase. Acceso directo, sin formulario de inicio de sesión. Los tres archivos de `static/` se conservan intactos; Flask sirve `cliente.js` para recuperar el historial del servidor.
 
-## Tecnologías utilizadas
+## Ejecutar en Windows
 
-- Python
-- Flask
-- HTML5
-- CSS3
-- JavaScript
-- Microsoft Foundry
-- Azure AI Projects SDK
-- Azure CLI
-
-## Requisitos previos
-
-Antes de ejecutar el proyecto, debes tener instalado:
-
-- Python 3.10 o superior.
-- Git.
-- Visual Studio Code.
-- Azure CLI.
-- Una cuenta de Azure con acceso al proyecto de Microsoft Foundry.
-
-## 1. Clonar el repositorio
-
-Clonar el repositorio desde GitHub:
-
-```powershell
-git clone URL_DEL_REPOSITORIO
-cd dlustore-chatbot
-code .
-```
-
-## 2. Crear el entorno virtual
-
-Desde la terminal de Visual Studio Code, ejecutar:
-
-```powershell
-python -m venv .venv
-```
-
-Activar el entorno virtual:
+Conserva `.venv`, `.git` y las credenciales de `.env`. El ZIP privado incluye la configuración anterior. No compartas el ZIP ni subas `.env` a GitHub.
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
-```
-
-Si PowerShell bloquea la activación, ejecutar:
-
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\.venv\Scripts\Activate.ps1
-```
-
-## 3. Instalar las dependencias
-
-```powershell
-python -m pip install --upgrade pip
 pip install -r requirements.txt
-```
-
-## 4. Configurar las variables de entorno
-
-Crear un archivo llamado `.env` en la raíz del proyecto y agregar:
-
-```env
-FOUNDRY_PROJECT_ENDPOINT=https://dlustore-ia-efp-resource.services.ai.azure.com/api/projects/DLuStore-IA-EFP
-AGENT_NAME=DLuStore-Chatbot
-FLASK_SECRET_KEY=REEMPLAZAR_POR_CLAVE_SEGURA
-```
-
-Para generar una clave segura, ejecutar:
-
-```powershell
-python -c "import secrets; print(secrets.token_hex(32))"
-```
-
-Copiar el resultado en FLASK_SECRET_KEY.
-
-## 5. Iniciar sesión en Azure
-
-Si Azure CLI no está instalado, descargarlo desde:
-
-https://aka.ms/installazurecliwindows
-
-Después, ejecutar:
-
-```powershell
-az login
-```
-
-Iniciar sesión con una cuenta que tenga acceso al proyecto de Microsoft Foundry.
-
-Seleccionar la suscripción correspondiente:
-
-```powershell
-az account set --subscription "Azure for Students"
-```
-
-Verificar la conexión:
-
-```powershell
 az account show --output table
-```
-
-## 6. Ejecutar el chatbot
-
-Con el entorno virtual activado, ejecutar:
-
-```powershell
 python app.py
 ```
 
-Abrir el navegador e ingresar a:
+Si Azure CLI no tiene sesión activa, ejecuta `az login` con tu cuenta autorizada. Abre http://127.0.0.1:5000/. No abras directamente el HTML.
 
-http://127.0.0.1:5000
+## Historial y memoria
 
-## 7. Detener la aplicación
+Supabase es la fuente del historial; las preguntas y respuestas se guardan con su identificador de Foundry. Cada agente tiene historial y memoria separados. La memoria histórica se consulta siempre, con recuperación limitada de mensajes recientes y coincidentes. No es ilimitada. Las existencias deben consultarse de nuevo mediante las herramientas de inventario.
 
-Presionar Ctrl + C en la terminal.
+La aplicación selecciona automáticamente la identidad de historial con actividad más reciente, incluso si hay varias identidades registradas. La conserva durante la ejecución del servidor y no fusiona ni borra otros historiales. No requiere iniciar sesión. Si deseas fijar una identidad concreta de forma permanente (por ejemplo, antes de desplegar en otra PC), puedes indicar su UUID en `APP_OWNER_ID` dentro de `.env`:
 
-Para desactivar el entorno virtual:
-
-```powershell
-deactivate
+```sql
+SELECT owner_id, COUNT(*) AS chats, MAX(actualizado) AS ultima_actividad
+FROM dlustore.conversaciones GROUP BY owner_id ORDER BY ultima_actividad DESC;
 ```
 
-## Estructura del proyecto
+Este paso es opcional para la demostración local. Si no existen conversaciones, se usa una identidad fija. Los chats que solo existían en el navegador no se importan automáticamente. El almacenamiento local conserva únicamente preferencias visuales en la nueva interfaz. Si falla la carga del historial, la interfaz desbloquea los controles y ofrece reintentar; no elimina datos ni simula que se guardaron.
 
-```text
-dlustore-chatbot/
-├── static/
-│   ├── index.html
-│   ├── style.css
-│   └── script.js
-├── app.py
-├── .env
-├── .gitignore
-├── requirements.txt
-└── README.md
-```
+## Seguridad y despliegue
 
-## Funcionalidades
+Esta variante sin login es para una demostración privada de una sola identidad. Cualquier visitante con acceso podría consultar, modificar o eliminar el historial compartido y consumir créditos. No publicar directamente en Internet. Para Azure, configura protección de acceso externa (por ejemplo, autenticación de App Service o red privada), identidad administrada, permisos de Foundry y HTTPS antes de habilitar `AZURE_MANAGED_IDENTITY=1` y `PRIVATE_DEPLOYMENT=1`. Esta última variable solo declara que configuraste la protección; no la implementa. Usa `gunicorn --bind 0.0.0.0:8000 app:app`. Rota las contraseñas compartidas antes de publicar.
 
-- Atención al cliente mediante inteligencia artificial generativa.
-- Consulta de información empresarial y comercial.
-- Recomendación de productos tecnológicos.
-- Conservación del contexto conversacional.
-- Interfaz futurista con animaciones.
-- Mascota robótica animada.
-- Modo claro y oscuro.
-- Consultas rápidas.
-- Diseño adaptable a dispositivos móviles.
+No es necesario volver a ejecutar `setup_supabase.sql` si las tablas y permisos ya funcionan. El script de reparación conserva los stocks existentes.
 
-## Consideraciones
+## Verificar
 
-- El archivo .env no se incluye en GitHub por seguridad.
-- El entorno virtual debe crearse en cada computadora.
-- El agente y su base de conocimiento están alojados en Microsoft Foundry.
-- No es necesario volver a crear el agente al clonar el repositorio.
-- Se requiere conexión a Internet y acceso autorizado al proyecto de Azure.
-- El uso del chatbot puede generar consumo de créditos en Azure.
-- Este proyecto funciona independientemente de los modelos predictivos de Azure Machine Learning.
+1. Abre la página y comprueba que aparecen los chats de Supabase.
+2. Crea un chat, menciona un producto y pregunta por él en otro chat del mismo agente.
+3. Abre una ventana incógnita y comprueba que se recupera el historial.
+4. Cambia de agente y verifica la separación de contextos; consulta LAB-001 y comprueba su stock actualizado.
